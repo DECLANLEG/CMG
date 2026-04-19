@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CMG Pitstop Manager</title>
+
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+
+    <style>
+        :root {
+            --primary: #2c3e50; --secondary: #34495e; --accent: #f1c40f;
+            --success: #27ae60; --danger: #e74c3c; --light: #ecf0f1;
+            --white: #ffffff; --shadow: 0 4px 12px rgba(0,0,0,0.1); --radius: 12px;
+        }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        html, body { height: 100%; width: 100%; margin: 0; padding: 0; overflow: hidden; background-color: #f0f2f5; }
+        body { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: var(--primary); display: flex; flex-direction: column; }
+        header { background: var(--primary); color: white; padding: 0.8rem; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 2px 10px rgba(0,0,0,0.2); z-index: 1000; flex-shrink: 0; }
+        .menu-btn { font-size: 1.5rem; cursor: pointer; background: none; border: none; color: white; padding: 5px; }
+        .sidebar { height: 100%; width: 0; position: fixed; z-index: 2000; top: 0; left: 0; background-color: var(--primary); overflow-x: hidden; transition: 0.3s; padding-top: 60px; }
+        .sidebar a { padding: 15px 25px; text-decoration: none; font-size: 1.1rem; color: #bdc3c7; display: block; border-bottom: 1px solid rgba(255,255,255,0.05); cursor: pointer; }
+        .sidebar .submenu a { padding: 12px 25px 12px 45px; font-size: 0.9rem; background: rgba(0,0,0,0.1); }
+        .main-content { flex: 1; padding: 10px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; width: 100%; }
+        .view-card { background: var(--white); width: 100%; padding: 20px; border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 20px; }
+        .form-group { margin-bottom: 1rem; width: 100%; }
+        label { display: block; margin-bottom: 5px; font-weight: 600; color: var(--secondary); font-size: 0.85rem; }
+        input, select { width: 100%; padding: 10px; border: 2px solid #e0e0e0; border-radius: 8px; font-size: 1rem; outline: none; background: white; color: var(--primary); }
+        .btn { padding: 12px 15px; border: none; border-radius: 8px; font-weight: 700; cursor: pointer; text-transform: uppercase; width: 100%; margin-top: 8px; display: block; font-size: 0.9rem; }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-accent { background: var(--accent); color: var(--primary); }
+        .btn-danger { background: var(--danger) !important; color: white !important; }
+        .btn-grey { background: #bdc3c7 !important; color: white !important; }
+        .btn-success { background: var(--success) !important; color: white !important; }
+        .hidden { display: none !important; }
+        table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        th, td { padding: 8px 4px; text-align: left; border-bottom: 1px solid #eee; font-size: 0.85rem; word-wrap: break-word; }
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 3000; justify-content: center; align-items: center; }
+        .modal-content { background: white; padding: 20px; border-radius: var(--radius); width: 90%; max-width: 350px; }
+        .badge { padding: 4px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: bold; background: #d1ecf1; color: #0c5460; cursor: pointer; }
+        .share-menu { position: absolute; background: white; border: 1px solid #ccc; border-radius: 8px; box-shadow: var(--shadow); display: none; flex-direction: column; z-index: 100; }
+        .share-menu button { padding: 12px 20px; border: none; background: none; cursor: pointer; text-align: left; border-bottom: 1px solid #eee; width: 100%; }
+    </style>
+</head>
+<body>
+
+    <div id="mySidebar" class="sidebar">
+        <a onclick="closeNav()" style="font-size: 2rem; color: white; padding: 10px 25px; display: block;">&times;</a>
+        <a id="nav-report-toggle" onclick="toggleReportSubmenu()">REPORTS &#9662;</a>
+        <div id="report-submenu" class="submenu hidden">
+            <a onclick="openReportMode('sales')">Sales</a>
+            <a onclick="openReportMode('products')">Product Stats</a>
+        </div>
+        <a id="nav-add-product" onclick="navigateTo('add-product')">PRODUCTS</a>
+        <a id="nav-add-driver" onclick="navigateTo('add-driver')">USERS</a>
+        <a id="nav-backup" onclick="navigateTo('backup')">BACKUP</a>
+        <a onclick="logout()">LOGOUT</a>
+    </div>
+
+    <header>
+        <div style="display:flex; align-items:center;">
+            <button id="sidebar-toggle-btn" class="menu-btn hidden" onclick="openNav()">&#9776;</button>
+            <h2 style="margin-left:10px; font-weight: 800; letter-spacing: 1px; margin: 0; font-size: 1.1rem;">CMG PITSTOP</h2>
+        </div>
+        <div id="header-status" class="hidden" onclick="openSeanModal()">
+            <span class="badge" id="status-text"></span>
+        </div>
+    </header>
+
+    <div class="main-content">
+        <!-- LOGIN -->
+        <div id="view-login" class="view-card">
+            <h2 style="text-align:center;">Login</h2>
+            <div class="form-group"><label>Username</label><input type="text" id="login-username"></div>
+            <div class="form-group"><label>Password</label><input type="password" id="login-password"></div>
+            <button class="btn btn-accent" onclick="attemptLogin()">Sign In</button>
+        </div>
+
+        <!-- PRODUCTS -->
+        <div id="view-add-product" class="view-card hidden">
+            <h3>Product Catalog</h3>
+            <div class="form-group"><label>SKU</label><input type="text" id="new-prod-sku"></div>
+            <div class="form-group"><label>Name</label><input type="text" id="new-prod-name"></div>
+            <div class="form-group"><label>Price (R)</label><input type="number" id="new-prod-price" step="0.01"></div>
+            <button class="btn btn-primary" onclick="saveProductToDB()">Add Product</button>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:10px;">
+                <button class="btn btn-accent" onclick="exportProductsBackup()">Export Excel</button>
+                <button class="btn btn-primary" onclick="document.getElementById('import-excel').click()">Import</button>
+            </div>
+            <input type="file" id="import-excel" class="hidden" accept=".xlsx, .xls" onchange="importProductsExcel(event)">
+            <table style="margin-top:20px;">
+                <thead><tr><th style="width:25%">SKU</th><th style="width:40%">Product</th><th style="width:25%">Price</th><th style="width:10%"></th></tr></thead>
+                <tbody id="catalog-list-body"></tbody>
+            </table>
+        </div>
+
+        <!-- USERS -->
+        <div id="view-add-driver" class="view-card hidden">
+            <div id="user-registration-area">
+                <h3>User Management</h3>
+                <div class="form-group"><label>Username</label><input type="text" id="new-user-name"></div>
+                <div class="form-group"><label>Password</label><input type="password" id="new-user-pass"></div>
+                <button class="btn btn-primary" onclick="registerUser()">Create User</button>
+            </div>
+            <div id="user-permissions-area" class="hidden">
+                <h3>Permissions: <span id="perm-user-display"></span></h3>
+                <div style="display:grid; gap:10px; background:#f9f9f9; padding:15px; border-radius:8px;">
+                    <label><input type="checkbox" id="perm-sales"> Catalog Access</label>
+                    <label><input type="checkbox" id="perm-product"> Product Admin</label>
+                    <label><input type="checkbox" id="perm-users"> User Admin</label>
+                    <label><input type="checkbox" id="perm-report-main"> Main Reports</label>
+                    <label><input type="checkbox" id="perm-report-driver"> Driver Reports Only</label>
+                    <label><input type="checkbox" id="perm-backup"> Backup Access</label>
+                    <label><input type="checkbox" id="perm-report-share"> Export Access</label>
+                </div>
+                <button class="btn btn-success" onclick="savePermissions()">Save</button>
+                <button class="btn btn-grey" onclick="cancelPermissions()">Cancel</button>
+            </div>
+            <table style="margin-top:20px;">
+                <tbody id="user-list-body"></tbody>
+            </table>
+        </div>
+
+        <!-- REPORTS -->
+        <div id="view-report" class="view-card hidden">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h3 id="report-view-title">Reports</h3>
+                <button id="report-share-btn" class="btn btn-primary" style="width:auto; padding:5px 15px;" onclick="toggleShareMenu(event)">Export</button>
+            </div>
+            <div id="share-options" class="share-menu">
+                <button onclick="exportReport('pdf')">PDF</button>
+                <button onclick="exportReport('excel')">Excel</button>
+            </div>
+            <div id="report-filters-main" class="form-group">
+                <div style="display:flex; gap:10px; margin-bottom:10px;">
+                    <div style="flex:1;"><label>Driver</label><select id="report-driver-filter" onchange="fetchReportData()"></select></div>
+                    <div style="text-align:right;"><label>Total</label><div id="report-grand-total" style="font-weight:bold; color:var(--success);">R0.00</div></div>
+                </div>
+                <div class="filter-row">
+                    <div><label>From</label><input type="date" id="report-start-date" onchange="fetchReportData()"></div>
+                    <div><label>To</label><input type="date" id="report-end-date" onchange="fetchReportData()"></div>
+                </div>
+            </div>
+            <table><thead id="report-table-head"></thead><tbody id="report-order-body"></tbody></table>
+        </div>
+
+        <!-- DETAILS -->
+        <div id="view-details" class="view-card hidden">
+            <h3 id="det-inv-title">Details</h3>
+            <div id="det-meta" style="padding:15px; background:#f9f9f9; border-radius:8px; margin-bottom:10px;"></div>
+            <table><tbody id="det-items-body"></tbody></table>
+            <div id="det-total" style="text-align:right; font-weight:bold; font-size:1.2rem; margin-top:10px; border-top:1px solid #eee; padding-top:10px;"></div>
+            <button class="btn btn-primary" onclick="navigateTo('report')" style="margin-top:15px;">Back</button>
+        </div>
+
+        <!-- BACKUP -->
+        <div id="view-backup" class="view-card hidden">
+            <h3>System Backup</h3>
+            <button class="btn btn-accent" onclick="exportSystemBackup()">Export JSON Backup</button>
+            <hr style="margin:20px 0; border:0; border-top:1px solid #eee;">
+            <p style="font-size:0.85rem; color:#666;">Restore database from file:</p>
+            <input type="file" id="backup-file-input" accept=".json" style="margin-bottom:10px;">
+            <button class="btn btn-primary" onclick="importSystemBackup()">Import JSON Backup</button>
+        </div>
+    </div>
+
+    <!-- MODAL PROFILE -->
+    <div id="modal-edit-sean" class="modal">
+        <div class="modal-content">
+            <h2 style="text-align:center;">Edit Profile</h2>
+            <div class="form-group"><label>Username</label><input type="text" id="edit-sean-username"></div>
+            <div class="form-group"><label>Password</label><input type="password" id="edit-sean-password" placeholder="Leave blank to keep current"></div>
+            <button class="btn btn-success" onclick="saveSeanProfile()">Save Changes</button>
+            <button class="btn btn-danger" onclick="closeSeanModal()">Cancel</button>
+        </div>
+    </div>
+
+    <script>
+        const firebaseConfig = { apiKey: "AIzaSyAtATAJIKeE8MdhxlJaBEoxqd156hRwTvI", authDomain: "test-1146d.firebaseapp.com", databaseURL: "https://test-1146d-default-rtdb.firebaseio.com", projectId: "test-1146d", storageBucket: "test-1146d.firebasestorage.app", messagingSenderId: "608293358462", appId: "1:608293358462:web:4e231a5b030cea845fc12f" };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        let state = { currentUser: null, catalog: [], users: [], reportOrders: [], reportProducts: [], lastRegisteredId: null, reportMode: 'sales' };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('report-start-date').value = today;
+            document.getElementById('report-end-date').value = today;
+            syncPersonnel(); syncCatalog(); checkAuth();
+        });
+
+        function checkAuth() {
+            // Use sessionStorage so session clears when browser/tab closes
+            const saved = sessionStorage.getItem('dm_pitstop_user');
+            if (saved) {
+                state.currentUser = JSON.parse(saved);
+                if (state.currentUser.name === "Sean") {
+                    state.currentUser.isAdmin = true;
+                    state.currentUser.perms = { sales: true, product: true, users: true, report_main: true, report_driver: true, backup: true, report_share: true };
+                }
+                loginSuccessUI();
+            } else { navigateTo('login'); }
+        }
+
+        async function attemptLogin() {
+            const u = document.getElementById('login-username').value.trim();
+            const p = document.getElementById('login-password').value.trim();
+            if (!u || !p) return alert("Enter credentials");
+            
+            try {
+                const adminSnap = await db.ref('adminConfig').once('value');
+                const admin = adminSnap.val();
+                if ((admin && u === admin.name && p === admin.pass) || (!admin && u === "Sean" && p === "1799")) {
+                    state.currentUser = { name: u, perms: { sales: true, product: true, users: true, report_main: true, report_driver: true, backup: true, report_share: true }, isAdmin: true };
+                } else {
+                    const snap = await db.ref('users').once('value');
+                    const data = snap.val() || {};
+                    const id = Object.keys(data).find(k => data[k].name === u && data[k].pass === p);
+                    if (id) state.currentUser = { name: u, perms: data[id].perms || {} };
+                    else return alert("Invalid Credentials");
+                }
+                sessionStorage.setItem('dm_pitstop_user', JSON.stringify(state.currentUser));
+                loginSuccessUI();
+            } catch (err) { alert("Login Error: " + err.message); }
+        }
+
+        function loginSuccessUI() {
+            updateHeader();
+            document.getElementById('sidebar-toggle-btn').classList.remove('hidden');
+            document.getElementById('header-status').classList.remove('hidden');
+            navigateTo('report');
+            updateDriverFilter();
+        }
+
+        function logout() {
+            sessionStorage.removeItem('dm_pitstop_user');
+            window.location.reload();
+        }
+
+        function navigateTo(v) {
+            closeNav();
+            ['login', 'add-product', 'add-driver', 'report', 'details', 'backup'].forEach(id => document.getElementById('view-'+id).classList.add('hidden'));
+            document.getElementById('view-'+v).classList.remove('hidden');
+            
+            const isLogin = (v === 'login');
+            document.getElementById('sidebar-toggle-btn').classList.toggle('hidden', isLogin);
+            document.getElementById('header-status').classList.toggle('hidden', isLogin);
+            
+            if (v === 'report') fetchReportData();
+        }
+
+        function openNav() { document.getElementById("mySidebar").style.width = "250px"; }
+        function closeNav() { document.getElementById("mySidebar").style.width = "0"; document.getElementById('report-submenu').classList.add('hidden'); }
+        function toggleReportSubmenu() { document.getElementById('report-submenu').classList.toggle('hidden'); }
+        function openReportMode(m) { state.reportMode = m; navigateTo('report'); }
+
+        function updateHeader() {
+            const bar = document.getElementById('header-status');
+            if(state.currentUser) {
+                bar.classList.remove('hidden');
+                document.getElementById('status-text').innerText = state.currentUser.name;
+            } else bar.classList.add('hidden');
+        }
+
+        function openSeanModal() {
+            if(!state.currentUser || (state.currentUser.name !== "Sean" && !state.currentUser.isAdmin)) return;
+            document.getElementById('edit-sean-username').value = state.currentUser.name;
+            document.getElementById('edit-sean-password').value = '';
+            document.getElementById('modal-edit-sean').style.display = 'flex';
+        }
+        function closeSeanModal() { document.getElementById('modal-edit-sean').style.display = 'none'; }
+        async function saveSeanProfile() {
+            const u = document.getElementById('edit-sean-username').value.trim();
+            const p = document.getElementById('edit-sean-password').value.trim();
+            if(!u) return alert("Username required");
+            const updates = { name: u };
+            if(p) updates.pass = p;
+            await db.ref('adminConfig').update(updates);
+            state.currentUser.name = u;
+            sessionStorage.setItem('dm_pitstop_user', JSON.stringify(state.currentUser));
+            updateHeader(); closeSeanModal(); alert("Saved");
+        }
+
+        function syncPersonnel() {
+            db.ref('users').on('value', snap => {
+                const data = snap.val() || {};
+                state.users = Object.keys(data).map(id => ({id, ...data[id]}));
+                const list = document.getElementById('user-list-body');
+                if(list) list.innerHTML = state.users.map(u => `<tr><td><b>${u.name}</b></td><td style="text-align:right;"><button class="btn btn-accent" style="display:inline; width:auto; margin:0; padding:5px 10px;" onclick="editPerms('${u.id}', '${u.name}')">Perms</button> <button class="btn btn-danger" style="display:inline; width:auto; margin:0; padding:5px 12px;" onclick="deleteUser('${u.id}')">&times;</button></td></tr>`).join('');
+                updateDriverFilter();
+            });
+        }
+
+        function editPerms(id, name) {
+            state.lastRegisteredId = id;
+            document.getElementById('perm-user-display').innerText = name;
+            const u = state.users.find(x => x.id === id);
+            const p = u.perms || {};
+            ['sales', 'product', 'users', 'report-main', 'report-driver', 'backup', 'report-share'].forEach(k => {
+                const key = k.replace(/-/g, '_');
+                document.getElementById('perm-'+k).checked = !!p[key];
+            });
+            document.getElementById('user-registration-area').classList.add('hidden');
+            document.getElementById('user-permissions-area').classList.remove('hidden');
+        }
+
+        async function savePermissions() {
+            const p = {};
+            ['sales', 'product', 'users', 'report-main', 'report-driver', 'backup', 'report-share'].forEach(k => {
+                const key = k.replace(/-/g, '_');
+                p[key] = document.getElementById('perm-'+k).checked;
+            });
+            await db.ref('users/' + state.lastRegisteredId + '/perms').set(p);
+            alert("Updated"); cancelPermissions();
+        }
+
+        function cancelPermissions() {
+            document.getElementById('user-registration-area').classList.remove('hidden');
+            document.getElementById('user-permissions-area').classList.add('hidden');
+        }
+
+        function deleteUser(id) { if(confirm("Delete this user?")) db.ref('users/' + id).remove(); }
+
+        async function registerUser() {
+            const n = document.getElementById('new-user-name').value.trim();
+            const p = document.getElementById('new-user-pass').value.trim();
+            if(!n || !p) return alert("Fill fields");
+            const ref = db.ref('users').push();
+            await ref.set({ name: n, pass: p, perms: {} });
+            editPerms(ref.key, n);
+        }
+
+        function updateDriverFilter() {
+            const sel = document.getElementById('report-driver-filter');
+            if(!sel) return;
+            let names = state.users.map(u => u.name);
+            if(!names.includes("Sean")) names.push("Sean");
+            names.sort();
+            sel.innerHTML = '<option value="All">All Drivers</option>' + names.map(n => `<option value="${n}">${n}</option>`).join('');
+        }
+
+        async function fetchReportData() {
+            const s = document.getElementById('report-start-date').value, e = document.getElementById('report-end-date').value, drFilter = document.getElementById('report-driver-filter').value;
+            const dates = getDatesBetween(new Date(s), new Date(e));
+            let all = [];
+            for(const d of dates) {
+                const snap = await db.ref(`reports/${d}`).once('value');
+                const day = snap.val() || {};
+                Object.keys(day).forEach(dr => {
+                    if (drFilter === 'All' || dr === drFilter) {
+                        Object.keys(day[dr]).forEach(inv => all.push(day[dr][inv]));
+                    }
+                });
+            }
+            if (state.reportMode === 'sales') { all.sort((a,b) => b.inv - a.inv); state.reportOrders = all; }
+            else {
+                let agg = {};
+                all.forEach(o => (o.items || []).forEach(i => {
+                    if(!agg[i.name]) agg[i.name] = { sku: i.sku || 'N/A', name: i.name, qty: 0, val: 0 };
+                    agg[i.name].qty += parseInt(i.qty); agg[i.name].val += (parseFloat(i.price) * parseInt(i.qty));
+                }));
+                state.reportProducts = Object.values(agg).filter(x => x.qty > 0).sort((a,b) => b.qty - a.qty);
+            }
+            renderReportRows();
+        }
+
+        function renderReportRows() {
+            const h = document.getElementById('report-table-head'), b = document.getElementById('report-order-body');
+            if (state.reportMode === 'sales') {
+                h.innerHTML = '<tr><th style="width:20%">Inv</th><th style="width:40%">Phone</th><th style="width:25%">Total</th><th style="width:15%"></th></tr>';
+                b.innerHTML = state.reportOrders.map(o => `<tr><td>#${o.inv}</td><td>${o.phone}</td><td>R${parseFloat(o.total).toFixed(2)}</td><td><button class="btn btn-accent" style="padding:2px 5px; width:auto; margin:0;" onclick='viewOrderDetailsByInv("${o.inv}")'>VIEW</button></td></tr>`).join('');
+                document.getElementById('report-grand-total').innerText = "R" + state.reportOrders.reduce((s, o) => s + parseFloat(o.total), 0).toFixed(2);
+            } else {
+                h.innerHTML = '<tr><th style="width:20%">SKU</th><th style="width:40%">Product</th><th style="width:15%">Qty</th><th style="width:25%">Total</th></tr>';
+                b.innerHTML = state.reportProducts.map(p => `<tr><td>${p.sku}</td><td>${p.name}</td><td>${p.qty}</td><td>R${p.val.toFixed(2)}</td></tr>`).join('');
+            }
+        }
+
+        function viewOrderDetailsByInv(inv) {
+            const o = state.reportOrders.find(x => x.inv == inv);
+            document.getElementById('det-inv-title').innerText = "Invoice #" + o.inv;
+            document.getElementById('det-meta').innerHTML = `<b>Date:</b> ${o.date}<br><b>Driver:</b> ${o.driver}<br><b>Customer:</b> ${o.phone}`;
+            document.getElementById('det-items-body').innerHTML = (o.items || []).map(i => `<tr><td>${i.name} (x${i.qty})</td><td style="text-align:right;">R${(parseFloat(i.price)*i.qty).toFixed(2)}</td></tr>`).join('');
+            document.getElementById('det-total').innerText = "Grand Total: R" + parseFloat(o.total).toFixed(2);
+            navigateTo('details');
+        }
+
+        function syncCatalog() {
+            db.ref('products').on('value', snap => {
+                const data = snap.val() || {};
+                state.catalog = Object.keys(data).map(id => ({id, ...data[id]}));
+                const list = document.getElementById('catalog-list-body');
+                if(list) list.innerHTML = state.catalog.map(p => `<tr><td><input type="text" value="${p.sku||''}" onchange="updateProductInDB('${p.id}', 'sku', this.value)"></td><td><input type="text" value="${p.name}" onchange="updateProductInDB('${p.id}', 'name', this.value)"></td><td><input type="number" step="0.01" value="${parseFloat(p.price).toFixed(2)}" onchange="updateProductInDB('${p.id}', 'price', this.value)"></td><td><button class="btn btn-danger" style="padding:2px 5px; width:auto; margin:0;" onclick="deleteProduct('${p.id}')">&times;</button></td></tr>`).join('');
+            });
+        }
+        function updateProductInDB(id, f, v) { const u = {}; u[f] = f === 'price' ? parseFloat(v) : v; db.ref('products/'+id).update(u); }
+        function deleteProduct(id) { if(confirm("Delete this product?")) db.ref('products/'+id).remove(); }
+        function saveProductToDB() {
+            const s = document.getElementById('new-prod-sku').value, n = document.getElementById('new-prod-name').value, p = parseFloat(document.getElementById('new-prod-price').value);
+            if(!n || isNaN(p)) return alert("Please fill Name and Price");
+            db.ref('products').push({sku:s, name:n, price:p});
+            document.getElementById('new-prod-sku').value = ''; document.getElementById('new-prod-name').value = ''; document.getElementById('new-prod-price').value = '';
+        }
+
+        function getDatesBetween(s, e) { const dates = []; let c = new Date(s); while(c <= e) { dates.push(c.toISOString().split('T')[0]); c.setDate(c.getDate()+1); } return dates; }
+        function toggleShareMenu(e) { const m = document.getElementById('share-options'); m.style.display = m.style.display==='flex'?'none':'flex'; m.style.top = (e.target.offsetTop + 40) + 'px'; m.style.right = '10px'; }
+        
+        async function exportSystemBackup() {
+            try {
+                const snap = await db.ref().once('value');
+                const data = snap.val();
+                if(!data) return alert("Database is empty");
+                const blob = new Blob([JSON.stringify(data, null, 4)], {type:'application/json'});
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none'; a.href = url; a.download = `pitstop_backup_${new Date().toISOString().split('T')[0]}.json`;
+                document.body.appendChild(a); a.click();
+                setTimeout(() => { document.body.removeChild(a); window.URL.revokeObjectURL(url); }, 100);
+            } catch(e) { alert("Backup Failed: " + e.message); }
+        }
+
+        async function importSystemBackup() {
+            const f = document.getElementById('backup-file-input').files[0];
+            if(!f || !confirm("CRITICAL WARNING: This will overwrite ALL data. Continue?")) return;
+            const r = new FileReader();
+            r.onload = async (e) => {
+                try { await db.ref().set(JSON.parse(e.target.result)); alert("System Restored Successfully"); location.reload(); } catch(err) { alert("Invalid Backup File"); }
+            };
+            r.readAsText(f);
+        }
+
+        function exportReport(type) {
+            if (type === 'pdf') {
+                const doc = new jspdf.jsPDF();
+                doc.text(state.reportMode.toUpperCase() + " REPORT", 105, 20, { align: "center" });
+                let h, r;
+                if (state.reportMode === 'sales') {
+                    h = [['Inv', 'Phone', 'Total']];
+                    r = state.reportOrders.map(o => ["#"+o.inv, o.phone, "R"+parseFloat(o.total).toFixed(2)]);
+                } else {
+                    h = [['SKU', 'Product', 'Qty', 'Total']];
+                    r = state.reportProducts.map(p => [p.sku, p.name, p.qty, "R"+p.val.toFixed(2)]);
+                }
+                doc.autoTable({ startY: 30, head: h, body: r });
+                doc.save("Report.pdf");
+            } else {
+                let data, cols;
+                if (state.reportMode === 'sales') {
+                    data = [["Inv", "Phone", "Total"], ["","",""]];
+                    state.reportOrders.forEach(o => data.push(["#"+o.inv, o.phone, parseFloat(o.total)]));
+                    cols = [{wch:20},{wch:30},{wch:20}];
+                } else {
+                    data = [["SKU", "Product", "Qty", "Total"], ["","","",""]];
+                    state.reportProducts.forEach(p => data.push([p.sku, p.name, p.qty, p.val]));
+                    cols = [{wch:20},{wch:40},{wch:15},{wch:20}];
+                }
+                const wb = XLSX.utils.book_new();
+                const ws = XLSX.utils.aoa_to_sheet(data);
+                ws['!cols'] = cols;
+                XLSX.utils.book_append_sheet(wb, ws, "Report");
+                XLSX.writeFile(wb, "Report.xlsx");
+            }
+        }
+
+        function exportProductsBackup() {
+            const data = [["SKU", "Product Name", "Price"], ["","",""]];
+            state.catalog.forEach(p => data.push([p.sku||'', p.name, parseFloat(p.price)]));
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.aoa_to_sheet(data);
+            ws['!cols'] = [{wch:30},{wch:60},{wch:35}];
+            XLSX.utils.book_append_sheet(wb, ws, "Catalog");
+            XLSX.writeFile(wb, "Catalog_Export.xlsx");
+        }
+
+        function importProductsExcel(event) {
+            const file = event.target.files[0]; if(!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const workbook = XLSX.read(new Uint8Array(e.target.result), {type: 'array'});
+                const jsonData = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], {header: 1});
+                jsonData.slice(1).forEach(row => {
+                    const sku = row[0], name = row[1], price = parseFloat(row[2]);
+                    if(name && !isNaN(price)) db.ref('products').push({sku: sku || '', name, price});
+                });
+                alert("Import Complete"); event.target.value = '';
+            };
+            reader.readAsArrayBuffer(file);
+        }
+    </script>
+</body>
+</html>
